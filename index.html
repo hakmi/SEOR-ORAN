@@ -1,0 +1,1106 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Habilitation Électrique SEOR - Édition PRO</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    
+    <!-- React & ReactDOM -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    
+    <!-- Babel -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap');
+        body { font-family: 'Inter', sans-serif; background-color: #083344; color: #f8fafc; overflow-x: hidden; }
+        
+        /* Thème Eau/SEOR (Bleu profond et Cyan) */
+        .glass-panel { background: rgba(15, 23, 42, 0.85); backdrop-filter: blur(20px); border: 1px solid rgba(6, 182, 212, 0.2); box-shadow: 0 20px 40px -10px rgba(0,0,0,0.7); }
+        .bg-wave { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; z-index: -1; background: radial-gradient(circle at top right, #0e7490, #083344); opacity: 0.8; }
+        
+        .fade-in { animation: fadeIn 0.4s ease-out forwards; }
+        .slide-up { animation: slideUp 0.5s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+        @keyframes slideUp { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
+        
+        .correct-ans { background-color: rgba(16, 185, 129, 0.2) !important; border-color: #10b981 !important; color: #fff !important; }
+        .wrong-ans { background-color: rgba(225, 29, 72, 0.2) !important; border-color: #e11d48 !important; color: #fff !important; }
+        
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.5); }
+        ::-webkit-scrollbar-thumb { background: #06b6d4; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #0891b2; }
+    </style>
+</head>
+<body class="selection:bg-cyan-500/30 text-slate-200">
+    <div class="bg-wave"></div>
+    <div id="root" class="min-h-screen flex items-center justify-center p-4"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useRef } = React;
+
+        const parseQCMText = (text) => {
+            const qDatabase = [];
+            const blocks = text.split(/(?=Q\d+\.)/g);
+            blocks.forEach(bloc => {
+                bloc = bloc.trim();
+                if (!bloc.startsWith('Q')) return;
+                
+                const qMatch = bloc.match(/^Q(\d+)\.\s*(.*?)(?=A\))/s);
+                if (!qMatch) return;
+                const id = parseInt(qMatch[1]);
+                let questionText = qMatch[2].trim();
+                
+                const options = [];
+                const letters = ['A', 'B', 'C', 'D'];
+                for (let i = 0; i < letters.length; i++) {
+                    const letter = letters[i];
+                    const nextLetter = letters[i + 1];
+                    let regexStr = `${letter}\\)\\s*(.*?)(?=(?:${nextLetter}\\)|Réponse\\s*:))`;
+                    if (!nextLetter) regexStr = `${letter}\\)\\s*(.*?)(?=Réponse\\s*:)`;
+                    const optMatch = bloc.match(new RegExp(regexStr, 's'));
+                    if (optMatch) options.push({ id: letter, text: optMatch[1].trim() });
+                }
+                const repMatch = bloc.match(/Réponse\s*:\s*([A-D])\s*-\s*Justification\s*:\s*(.*)/s);
+                if(repMatch) {
+                   qDatabase.push({ 
+                       id, 
+                       question: questionText, 
+                       options, 
+                       correctIndex: letters.indexOf(repMatch[1].trim()), 
+                       justification: repMatch[2].trim() 
+                   });
+                }
+            });
+            return qDatabase;
+        };
+
+        const rawQCM_SEOR = `
+Q1. Quelle est la définition exacte de l'habilitation électrique ?
+A) Un diplôme délivré par une école.
+B) Une reconnaissance par l'employeur de la capacité d'un agent à accomplir des tâches en sécurité.
+C) Une autorisation de la Sonelgaz.
+D) Un certificat médical.
+Réponse : B - Justification : L'habilitation est délivrée exclusivement par l'employeur après formation et avis médical.
+Q2. Dans une station de relevage, quel est le principal danger lié à la présence permanente d'eau ?
+A) L'oxydation de la peinture.
+B) La baisse drastique de la résistance du corps humain, rendant des tensions faibles (ex: 24V) potentiellement mortelles.
+C) La coupure du réseau Wi-Fi.
+D) L'augmentation de la tension.
+Réponse : B - Justification : En milieu immergé ou très humide, l'eau devient conductrice, facilitant le passage du courant à travers le corps humain.
+Q3. Quel gaz, très fréquent dans les eaux usées (SEOR), est responsable de la corrosion noire et fulgurante des contacts en cuivre ?
+A) Le dioxygène (O2).
+B) Le méthane (CH4).
+C) L'hydrogène sulfuré (H2S).
+D) L'azote (N2).
+Réponse : C - Justification : Le H2S attaque le cuivre et crée du sulfure de cuivre, très résistant électriquement, ce qui provoque des échauffements et des arcs électriques.
+Q4. Que signifie le symbole "BC" sur une carte d'habilitation ?
+A) Basse Consommation.
+B) Chargé de Consignation en Basse Tension.
+C) Boucher les Canalisations.
+D) Batterie Chargée.
+Réponse : B - Justification : Le Chargé de Consignation (C) en Basse Tension (B) est le seul autorisé à séparer, condamner et vérifier l'absence de tension.
+Q5. Lors de la condamnation d'une pompe immergée, où le cadenas doit-il être placé ?
+A) Sur la porte de la station.
+B) Sur la poignée de l'organe de séparation (disjoncteur/sectionneur) de la pompe dans l'armoire électrique.
+C) Directement sur le câble de la pompe.
+D) Sur le volant de la vanne d'eau.
+Réponse : B - Justification : La condamnation est un verrouillage mécanique physique empêchant la remise sous tension.
+Q6. Quelle est l'étape qui suit immédiatement la "Séparation" et la "Condamnation" lors d'une consignation ?
+A) Mettre les gants.
+B) L'Identification de l'ouvrage.
+C) La Vérification d'Absence de Tension (VAT).
+D) La Mise à la Terre.
+Réponse : B - Justification : Il faut s'assurer qu'on a consigné la bonne machine (Identification) avant de tester la tension.
+Q7. Quel est l'équipement indispensable pour réaliser une VAT (Vérification d'Absence de Tension) ?
+A) Un tournevis testeur.
+B) Un multimètre classique.
+C) Un Vérificateur d'Absence de Tension (VAT) normalisé.
+D) Une pince ampèremétrique.
+Réponse : C - Justification : Le tournevis testeur et le multimètre sont interdits car ils ne possèdent pas d'auto-test et peuvent être défectueux.
+Q8. Vous devez intervenir sur le moteur d'une pompe 380V. Vous êtes habilité B1V. Pouvez-vous consigner l'installation vous-même ?
+A) Oui, si c'est rapide.
+B) Non, seul un agent habilité BC ou BR peut consigner. Vous êtes uniquement un Exécutant (B1).
+C) Oui, si le chef de station est d'accord.
+D) Oui, avec des gants isolants.
+Réponse : B - Justification : L'habilitation B1 autorise uniquement l'exécution des travaux, sous la responsabilité d'un Chargé de Travaux (B2).
+Q9. Qu'est-ce que l'indice de protection "IP68" pour une pompe de relevage SEOR ?
+A) Pompe fonctionnant à 68 Hz.
+B) Pompe totalement étanche à la poussière et protégée contre l'immersion prolongée sous l'eau.
+C) Pompe pesant 68 kilos.
+D) Pompe pour eau chaude à 68°C.
+Réponse : B - Justification : En station de relevage, les moteurs immergés doivent impérativement respecter la norme IP68.
+Q10. Si vous intervenez dans une fosse humide de la SEOR, quelle tension limite de sécurité est tolérée pour les baladeuses d'éclairage ?
+A) 220 Volts.
+B) 110 Volts.
+C) 12 Volts ou 24 Volts (Très Basse Tension de Sécurité - TBTS).
+D) 380 Volts.
+Réponse : C - Justification : En milieu conducteur (humide), la Très Basse Tension de Sécurité (TBTS) inférieure à 25V alternatif est obligatoire.
+Q11. Avant d'utiliser des gants isolants, quelle vérification est obligatoire ?
+A) Les laver à l'eau savonneuse.
+B) Les tester électriquement à 10 000V.
+C) Vérifier visuellement et effectuer un test de gonflage pneumatique pour s'assurer de l'absence de micro-trous.
+D) Les saupoudrer de talc.
+Réponse : C - Justification : Le moindre petit trou laisse passer le courant. Le test de gonflage (en emprisonnant de l'air) est la règle d'or.
+Q12. Vous devez nettoyer une armoire électrique couverte de poussière noire (sulfure). Quel produit utiliser ?
+A) De l'eau sous pression.
+B) Un solvant diélectrique adapté (en aérosol) avec des chiffons non pelucheux.
+C) Du diluant pour peinture.
+D) De l'eau de javel.
+Réponse : B - Justification : L'utilisation d'eau ou de solvants inflammables est interdite. Le solvant diélectrique s'évapore rapidement sans laisser de film conducteur.
+Q13. Dans une armoire, vous constatez que l'isolant d'un fil chauffe et fond. Quel est le défaut probable ?
+A) Une surtension du réseau Sonelgaz.
+B) Une mauvaise mise à la terre.
+C) Un mauvais serrage de la cosse créant un point chaud (Effet Joule), très fréquent avec les vibrations des pompes.
+D) L'armoire est trop aérée.
+Réponse : C - Justification : Les vibrations des moteurs de relevage desserrent les connexions, augmentant la résistance de contact et provoquant des incendies.
+Q14. Que signifie le "V" dans l'habilitation "B1V" ?
+A) Visite autorisée.
+B) Vitesse rapide.
+C) Travail autorisé au Voisinage de pièces nues sous tension.
+D) Voltmètre.
+Réponse : C - Justification : Le "V" permet de franchir la zone de voisinage simple pour travailler près de pièces sous tension (avec EPI).
+Q15. Un collègue est électrisé et reste "collé" à une armoire sous tension. Que faites-vous en premier ?
+A) Je le tire par le bras.
+B) Je lui jette de l'eau.
+C) Je coupe l'alimentation générale (Arrêt d'urgence ou disjoncteur) avant de le toucher.
+D) J'appelle l'ambulance.
+Réponse : C - Justification : Toucher la victime sans couper le courant vous exposera au même choc électrique.
+Q16. Pourquoi pose-t-on une Mise À La Terre et en Court-Circuit (MALT/CC) après la VAT ?
+A) Pour vider la batterie.
+B) Pour protéger l'agent contre un retour intempestif de tension (fausse manœuvre d'un tiers ou tension induite).
+C) Pour tester les disjoncteurs.
+D) Pour améliorer le cos phi.
+Réponse : B - Justification : Si quelqu'un referme le disjoncteur par erreur, la MALT crée un court-circuit immédiat qui fait sauter la protection, sauvant ainsi la vie de l'agent.
+Q17. L'agent de maintenance mécanique descend dans le bassin pour déboucher la pompe 1. Que doit-il faire sur l'armoire électrique ?
+A) Rien, l'électricien s'en occupe.
+B) Poser son propre cadenas de consignation sur le dispositif (consignation multiple) pour être sûr qu'on ne remettra pas l'eau sans lui.
+C) Éteindre la lumière.
+D) Fermer la porte à clé.
+Réponse : B - Justification : La consignation multiple garantit que le courant ne sera pas remis tant que le mécanicien est dans le bassin.
+Q18. Qu'est-ce qu'une consignation en "une étape" ?
+A) On fait tout très vite.
+B) Le Chargé de Consignation (BC) réalise toutes les opérations (Séparation, condamnation, VAT, MALT) et délivre l'autorisation au Chef de Travaux.
+C) On ne pose pas de cadenas.
+D) On coupe juste le disjoncteur général.
+Réponse : B - Justification : C'est la procédure classique où le "BC" prépare entièrement l'ouvrage avant l'intervention.
+Q19. Quelle classe de gants isolants faut-il utiliser pour une intervention en Basse Tension (380V) ?
+A) Classe 00.
+B) Classe 3.
+C) Classe 4.
+D) Des gants en cuir.
+Réponse : A - Justification : La classe 00 est adaptée pour une tension d'utilisation maximale de 500V (AC).
+Q20. Lors d'un nettoyage à sec d'une cellule Moyenne Tension (30 kV) consignée, pourquoi le casque avec écran facial (visière) est-il recommandé ?
+A) Contre les mauvaises odeurs de la station.
+B) Contre le risque de projection de solvant dans les yeux et le risque de flash d'arc résiduel ou de court-circuit accidentel.
+C) Pour mieux voir.
+D) Ce n'est pas obligatoire.
+Réponse : B - Justification : L'écran facial protège le visage des rayonnements thermiques, UV et des projections physiques.
+Q21. Une station de relevage SEOR est équipée d'un groupe électrogène de secours. Lors de la consignation générale pour grand nettoyage, que faut-il impérativement condamner en plus du réseau Sonelgaz ?
+A) La pompe à eau.
+B) Le disjoncteur de l'armoire ATS (Inverseur de source) et le démarrage automatique du Groupe Électrogène.
+C) L'éclairage extérieur.
+D) Le système de ventilation.
+Réponse : B - Justification : Le retour de tension par le groupe électrogène (Backfeed) est une cause majeure d'accidents mortels.
+Q22. Le phénomène de "cheminement" ou "Tracking" sur les isolateurs en station est causé par :
+A) Le passage des rats.
+B) L'accumulation de poussière combinée à l'humidité de la station de relevage, créant un chemin conducteur à la surface de la résine.
+C) Les surtensions du réseau.
+D) Un mauvais câblage.
+Réponse : B - Justification : Ce phénomène crée un effluve (grésillement) qui carbonise la résine et finit par provoquer un court-circuit destructeur.
+Q23. Quel appareil est utilisé pour mesurer la résistance d'isolement du moteur d'une pompe immergée avant sa mise en service ?
+A) Un thermomètre.
+B) Un Mégohmmètre (Megger), générant une tension continue (ex: 500V ou 1000V).
+C) Un tachymètre.
+D) Un ampèremètre.
+Réponse : B - Justification : Le test d'isolement vérifie que l'enroulement du moteur n'a pas pris l'eau et n'est pas en fuite vers la masse.
+Q24. Sur le Mégohmmètre, une résistance d'isolement de 0 Ohm sur une pompe immergée signifie :
+A) Que le moteur est en parfait état.
+B) Que le moteur a un franc court-circuit à la terre (infiltration d'eau probable).
+C) Que le moteur tourne trop vite.
+D) Que l'appareil est en panne.
+Réponse : B - Justification : Un isolement sain doit se mesurer en Méga-ohms (MΩ). 0 Ohm = Danger de mort immédiat.
+Q25. Dans un tableau BT, le disjoncteur de protection d'une pompe déclenche sur "Magnétique" (I>>). Quelle est la cause probable ?
+A) Une légère surcharge due à un débris.
+B) Une baisse de tension.
+C) Un franc court-circuit dans le moteur ou le câble d'alimentation de la pompe.
+D) La pompe chauffe.
+Réponse : C - Justification : Le déclencheur magnétique réagit quasi-instantanément aux courants de court-circuit très élevés.
+Q26. Dans un tableau BT, le relais thermique déclenche. Quelle est la cause probable ?
+A) Un court-circuit franc.
+B) Une surcharge prolongée (ex: pompe bloquée par des lingettes/déchets solides, forçant le moteur).
+C) Un défaut de la Sonelgaz.
+D) Un coup de foudre.
+Réponse : B - Justification : Le bilame du relais thermique chauffe lentement à cause de la surconsommation du moteur forcé.
+Q27. L'habilitation "BR" désigne :
+A) Un Responsable de Brigade.
+B) Un Chargé d'Intervention d'Entretien et de Dépannage (Basse Tension).
+C) Un Bricoleur.
+D) Un Balayeur Réseau.
+Réponse : B - Justification : Le "BR" est le dépanneur polyvalent. Il a le droit de consigner pour lui-même afin de faire son dépannage.
+Q28. Si vous êtes habilité "B1", pouvez-vous travailler seul dans une armoire sous tension ?
+A) Oui, si je suis prudent.
+B) Non, je dois être sous la direction d'un Chargé de Travaux (B2) ou d'Intervention (BR).
+C) Oui, si j'ai mes gants.
+D) Oui, pour changer un fusible seulement.
+Réponse : B - Justification : Le B1 est un exécutant, il n'a pas l'autonomie pour décider des mesures de sécurité de son propre chef.
+Q29. Quel est l'ordre correct d'utilisation du VAT ?
+A) Tester la tension -> Auto-test.
+B) Auto-test de l'appareil -> Vérification sur les phases -> Auto-test de contrôle.
+C) Pas besoin de test.
+D) Auto-test -> Mise à la terre.
+Réponse : B - Justification : Le double auto-test (avant et après) garantit que l'appareil n'est pas tombé en panne pendant la mesure sur les phases.
+Q30. Lors de la mise en place d'une MALT (Mise A La Terre) et en Court-Circuit, l'ordre des connexions est vital :
+A) On branche d'abord les pinces sur les phases, puis on fixe le câble à la terre.
+B) On connecte toujours la tresse au collecteur de TERRE en premier, puis on accroche les pinces sur les PHASES en second.
+C) L'ordre n'a pas d'importance.
+D) On connecte le neutre en dernier.
+Réponse : B - Justification : Si l'installation est accidentellement sous tension, brancher la terre en premier permet d'évacuer immédiatement le courant de défaut.
+Q31. Une pompe de 75 kW dispose d'un démarrage "Etoile-Triangle". Pourquoi utilise-t-on ce système ?
+A) Pour économiser de l'eau.
+B) Pour inverser le sens de rotation.
+C) Pour réduire le fort courant d'appel (pic d'intensité) au démarrage, qui ferait chuter la tension du réseau.
+D) Pour démarrer plus vite.
+Réponse : C - Justification : Le démarrage étoile réduit la tension aux bornes des bobines d'un facteur racine de 3, limitant l'appel de courant.
+Q32. Un "Variateur de Vitesse" (VFD) est installé sur une pompe SEOR. Quel risque spécifique d'intervention présente cet équipement ?
+A) Il fuit de l'eau.
+B) Même après coupure du disjoncteur, les gros condensateurs internes restent chargés à plusieurs centaines de Volts en courant continu (DC) pendant plusieurs minutes.
+C) Il produit du H2S.
+D) Il tourne à l'envers.
+Réponse : B - Justification : Il faut impérativement attendre (ex: 5 à 10 min) la décharge des condensateurs indiquée par la LED avant d'ouvrir le variateur.
+Q33. Un détecteur de niveau "Poire de niveau" (Flotteur) dans le bassin de relevage fonctionne en :
+A) Très Haute Tension.
+B) Basse Tension 220V.
+C) Très Basse Tension de Sécurité (TBTS), généralement 24V ou 12V DC via un relais intrinsèquement sûr.
+D) Sur batterie 48V.
+Réponse : C - Justification : Les poires étant immergées dans l'eau sale, il est interdit et suicidaire de les alimenter en 220V.
+Q34. Que signifie le "C" dans l'habilitation "HC" ?
+A) Coupure en Haute Tension.
+B) Chef de chantier.
+C) Chargé de Consignation en Haute Tension (HTA/HTB).
+D) Contrôleur.
+Réponse : C - Justification : Il est l'équivalent du BC, mais pour les domaines Haute Tension (ex: Cellules 30kV de Sonelgaz).
+Q35. Quel est l'équipement de protection collective (EPC) fondamental présent dans tous les postes de transformation ?
+A) Les gants.
+B) Le Tapis Isolant posé devant les cellules.
+C) Le casque.
+D) Les chaussures.
+Réponse : B - Justification : Le tapis (ou le tabouret) isole l'opérateur du sol (la terre) lors d'une manœuvre, évitant le passage du courant par les pieds.
+Q36. Vous remarquez une oxydation verte ("Vert-de-gris") sur une cosse en cuivre. Que faire ?
+A) Mettre de l'eau dessus.
+B) Laisser tel quel, c'est normal.
+C) Consigner, nettoyer avec une brosse métallique et du solvant diélectrique, puis resserrer la cosse pour éviter le point chaud.
+D) Mettre de la peinture par-dessus.
+Réponse : C - Justification : Cette oxydation (souvent liée au H2S) augmente la résistance électrique et provoque un échauffement destructeur.
+Q37. L'Espace Confiné (comme une fosse de relevage) présente un danger mortel invisible avant même le risque électrique :
+A) Le bruit.
+B) La présence de rats.
+C) L'asphyxie (manque d'oxygène) ou l'intoxication au gaz H2S (œuf pourri).
+D) Le froid.
+Réponse : C - Justification : Avant de descendre pour un dépannage électrique sur une pompe, il faut aérer la fosse et utiliser un détecteur de gaz multivoies.
+Q38. Quelle est la fonction d'un "Bouton d'Arrêt d'Urgence" (Coup de poing) ?
+A) Allumer l'éclairage.
+B) Provoquer la mise hors tension immédiate (ouverture des contacteurs) en cas d'accident imminent (agent happé ou électrisé).
+C) Couper l'eau.
+D) Démarrer la pompe de secours.
+Réponse : B - Justification : Il coupe le circuit de commande. Il ne remplace jamais une consignation par cadenas !
+Q39. La pancarte de condamnation porte la mention standard :
+A) Attention Peinture Fraîche.
+B) Danger - Ne Pas Manœuvrer - Travaux en Cours.
+C) Station fermée.
+D) Défense de fumer.
+Réponse : B - Justification : Cette signalisation informe tout le monde qu'une vie humaine dépend du maintien de l'ouverture du disjoncteur.
+Q40. En Haute Tension (HTA 30 kV), pour réaliser la "Séparation", l'ouverture d'un disjoncteur est-elle suffisante ?
+A) Oui, c'est assez.
+B) Non, le disjoncteur n'offre pas une coupure VISIBLE. Il faut ouvrir les sectionneurs associés ou débrocher le disjoncteur.
+C) Oui, si on enlève les fusibles.
+D) Oui, avec des gants.
+Réponse : B - Justification : La règle d'or exige une "coupure certaine et visible" (lames physiquement séparées).
+Q41. Pourquoi ne faut-il jamais utiliser de l'eau pour éteindre un feu d'origine électrique dans une armoire de commande ?
+A) L'eau salit le matériel.
+B) L'eau douce est conductrice de l'électricité et expose le sauveteur à un retour de courant mortel.
+C) L'eau n'éteint pas le feu.
+D) L'eau fait rouiller l'armoire.
+Réponse : B - Justification : On utilise exclusivement un extincteur au CO2 (Dioxyde de carbone) pour les feux d'origine électrique.
+Q42. Un "Transformateur d'Isolement" 220V/220V est souvent utilisé pour alimenter de l'outillage portatif en milieu très humide. Pourquoi ?
+A) Pour réduire la tension à 12V.
+B) Il sépare électriquement l'outil du réseau général de terre. Si l'agent touche un fil actif, le courant ne peut pas reboucler vers la terre, évitant l'électrocution.
+C) Pour augmenter la puissance.
+D) Pour filtrer les parasites.
+Réponse : B - Justification : La "Séparation des circuits" (Classe II) est une protection majeure dans les milieux conducteurs (eaux usées).
+Q43. Lors d'un nettoyage, vous trouvez un fusible fondu. Que faites-vous ?
+A) Je le remplace par un bout de fil de cuivre.
+B) Je cherche et répare la cause du court-circuit (pompe bloquée, câble écrasé), puis je remplace le fusible par un neuf de MÊME calibre.
+C) Je mets un fusible plus gros pour qu'il ne saute plus.
+D) J'enlève le fusible.
+Réponse : B - Justification : Le "shuntage" avec du cuivre (A) ou le surcalibrage (C) provoque l'incendie de l'armoire lors du prochain défaut.
+Q44. L'habilitation "H0" permet de :
+A) Travailler sur des lignes 400 kV.
+B) Réaliser des travaux d'ordre NON électrique (ex: peinture, maçonnerie, nettoyage du sol) dans un local Haute Tension, à distance de sécurité.
+C) Consigner un transformateur.
+D) Nettoyer les pompes BT.
+Réponse : B - Justification : Le "0" indique un non-électricien. Il peut accéder au local, mais ne doit jamais toucher aux équipements HT.
+Q45. L'attestation de consignation (Autorisation de travail) doit être signée par :
+A) Le directeur de la SEOR.
+B) Le Chargé de Consignation (qui la remet) et le Chargé de Travaux (qui la reçoit).
+C) L'agent de nettoyage.
+D) La Sonelgaz.
+Réponse : B - Justification : Cette double signature matérialise le transfert de responsabilité sur l'installation sécurisée.
+Q46. Lors du nettoyage d'un transformateur immergé dans l'huile, pourquoi faut-il vérifier le relais "Buchholz" ?
+A) Il donne le niveau d'eau.
+B) C'est une protection vitale qui détecte les bulles de gaz (défaut interne) ou la baisse d'huile, protégeant le transfo contre l'explosion.
+C) Il mesure la tension.
+D) Il nettoie l'huile.
+Réponse : B - Justification : Lors de l'intervention, on vérifie que ses câblages de déclenchement ne sont pas oxydés.
+Q47. Le "Silicagel" (assécheur d'air) sur le conservateur du transformateur est de couleur Rose/Blanche. Que cela signifie-t-il ?
+A) Il est en parfait état.
+B) Il est saturé d'humidité. Il ne protège plus l'huile contre l'eau de l'air. Il doit être remplacé (ou séché) pour redevenir Bleu/Orange.
+C) Il y a le feu.
+D) Il manque de l'huile.
+Réponse : B - Justification : L'eau est le pire ennemi du transformateur HT. Le silicagel doit être changé impérativement lors de la maintenance.
+Q48. Un "Contacteur" dans l'armoire de la pompe ne veut plus se fermer électriquement. Pouvez-vous le forcer manuellement avec un tournevis ?
+A) Oui, pour dépanner vite.
+B) Non, c'est extrêmement dangereux (risque de court-circuit avec un tournevis conducteur, risque de flash d'arc, destruction des contacts).
+C) Oui, avec des gants.
+D) Oui, c'est autorisé.
+Réponse : B - Justification : Le forçage mécanique outrepasse les sécurités électriques (relais thermique) et expose l'opérateur à l'arc électrique.
+Q49. L'Arc Électrique (Arc Flash) lors d'un court-circuit se caractérise par :
+A) Un simple bruit.
+B) Une libération d'énergie massive, une température extrême (jusqu'à 20 000°C), un flash aveuglant et une onde de choc (explosion).
+C) Un peu de fumée.
+D) Du froid.
+Réponse : B - Justification : C'est pour s'en protéger que les EPI (visière anti-arc, vêtements coton ignifugés) sont obligatoires.
+Q50. À la fin de la journée de nettoyage, le Chargé de Travaux doit :
+A) Partir sans rien dire.
+B) Remettre le courant lui-même.
+C) Rassembler son équipe, vérifier qu'aucun outil n'est oublié dans les cellules, enlever ses MALT, puis remettre l'Avis de Fin de Travail au Chargé de Consignation.
+D) Laisser la porte ouverte.
+Réponse : C - Justification : Le "recomptage des outils" est crucial. Une pince oubliée sur les barres fera exploser le poste à la remise sous tension.
+Q51. L'installation d'un "Disjoncteur Différentiel" (ex: 30 mA) sur les prises de courant de la station sert à :
+A) Protéger contre les courts-circuits.
+B) Protéger les personnes contre les contacts indirects (fuite de courant vers la carcasse d'un appareil) en coupant avant que le courant ne soit mortel.
+C) Augmenter la tension.
+D) Protéger contre la foudre.
+Réponse : B - Justification : Un courant de 30 mA traversant le corps peut paralyser la respiration. Le différentiel sauve la vie.
+Q52. Un moteur de pompe émet un bruit de grognement sourd et ne tourne pas. Cause électrique probable ?
+A) Il est trop puissant.
+B) Il manque une phase (marche en monophasé suite à fusible grillé ou contacteur cassé).
+C) L'eau est trop froide.
+D) Le relais thermique est trop grand.
+Réponse : B - Justification : La marche en monophasé détruit rapidement les enroulements du moteur par échauffement extrême.
+Q53. Quel est l'avantage d'une consignation avec "Mâchoire multiple" ?
+A) Elle serre plus fort.
+B) Elle permet à plusieurs intervenants (ex: électricien + mécanicien + automaticien) de poser chacun leur cadenas personnel. L'équipement reste condamné tant que le DERNIER intervenant n'a pas enlevé son cadenas.
+C) Elle est moins chère.
+D) Elle coupe la tension.
+Réponse : B - Justification : C'est la base du travail collaboratif sécurisé en station de relevage.
+Q54. L'habilitation "B2V" désigne :
+A) Un apprenti électricien.
+B) Un Chargé de Travaux (Basse Tension) autorisé à travailler au Voisinage de pièces sous tension et à diriger une équipe d'exécutants.
+C) Un gardien de nuit.
+D) Un chauffeur.
+Réponse : B - Justification : Le B2 est le chef de chantier (ou d'équipe de nettoyage électrique).
+Q55. La Distance Minimale d'Approche (DMA) en Basse Tension (jusqu'à 1000V) est de :
+A) 10 centimètres.
+B) 30 centimètres (0,30 m).
+C) 1 mètre.
+D) 2 mètres.
+Réponse : B - Justification : En dessous de 30 cm en BT, on pénètre dans la zone de Travail Sous Tension (Zone 4).
+Q56. La Distance Limite de Voisinage (DLV) en Moyenne Tension (ex: 30 kV) est généralement de :
+A) 30 centimètres.
+B) 2 mètres.
+C) 5 mètres.
+D) 10 mètres.
+Réponse : B - Justification : Si l'on s'approche à moins de 2m d'une barre 30kV non consignée, on est en zone de voisinage HT (habilitation spéciale et EPI requis).
+Q57. Dans une cellule HT "Débrochable", l'action de débrocher le disjoncteur (le sortir de son berceau) sert à réaliser quelle étape de la consignation ?
+A) La mise à la terre.
+B) La séparation (coupure visible) certaine et mécanique.
+C) La vérification de tension.
+D) Le nettoyage.
+Réponse : B - Justification : Le débrochage est la méthode la plus sûre pour séparer physiquement un équipement du réseau HT.
+Q58. Le nettoyage des isolateurs (en porcelaine ou résine) au pinceau doit se faire :
+A) À grande eau.
+B) A sec, de bas en haut.
+C) A sec, de HAUT en BAS, pour ne pas re-polluer les parties inférieures déjà nettoyées.
+D) Avec du sable.
+Réponse : C - Justification : Une règle métier simple pour éviter d'étaler la poussière de sulfure/H2S.
+Q59. Pourquoi ne faut-il jamais ouvrir le circuit secondaire d'un Transformateur de Courant (TC) de mesure en charge ?
+A) Cela ne fait rien.
+B) Cela provoque une saturation du noyau et génère des pics de Très Haute Tension mortels aux bornes ouvertes, pouvant détruire le TC par explosion.
+C) Cela coupe le moteur.
+D) Cela éteint la lumière.
+Réponse : B - Justification : Règle d'or de l'appareillage : Le secondaire d'un TC doit TOUJOURS être fermé sur une charge ou court-circuité avant intervention.
+Q60. Le rôle de la Tresse de Masse (Mise à la terre) tressée en cuivre reliant les portes métalliques des armoires est :
+A) Décoratif.
+B) D'assurer la continuité électrique équipotentielle vers la terre, pour que le disjoncteur différentiel agisse si un fil sous tension touche la porte.
+C) De tenir la porte fermée.
+D) D'empêcher la rouille.
+Réponse : B - Justification : Sans cette tresse (souvent coupée ou corrodée en station), la porte devient un piège mortel en cas de défaut d'isolement interne.
+Q61. L'utilisation de vêtements en Nylon (matière synthétique) est interdite pour les électriciens car :
+A) Ils sont trop chauds.
+B) En cas de flash d'arc électrique, le synthétique fond et s'incruste dans la peau, causant des brûlures gravissimes.
+C) Ils se salissent vite.
+D) Ils sont trop chers.
+Réponse : B - Justification : Le vêtement en coton ignifugé (Nomex) est le seul rempart contre les brûlures par arc électrique.
+Q62. Les extincteurs doivent être vérifiés :
+A) Tous les 10 ans.
+B) Visuellement chaque mois (pression, goupille) et révisés par un professionnel une fois par an.
+C) Jamais.
+D) Quand il y a un incendie.
+Réponse : B - Justification : Un extincteur vide de sa pression ne sera d'aucune utilité devant une armoire en feu.
+Q63. Le symbole "Triangle Jaune avec un Éclair" sur la porte de la station signifie :
+A) Zone orageuse.
+B) Danger électrique - Accès réservé aux personnes averties ou habilitées.
+C) Flash photo interdit.
+D) Local téléphone.
+Réponse : B - Justification : C'est le symbole universel normalisé du risque de choc électrique.
+Q64. Lors de l'intervention de déblocage mécanique d'une volute de pompe, la pompe étant consignée :
+A) Je peux enlever mon casque.
+B) Je garde tous mes EPI mécaniques (gants anti-coupure, lunettes, casque, chaussures de sécurité).
+C) J'allume une cigarette (Gaz H2S potentiel).
+D) Je ne mets pas de chaussures.
+Réponse : B - Justification : La consignation élimine le risque électrique, pas les risques mécaniques (coupure, écrasement, chute).
+Q65. Pour identifier le bon câble HT parmi plusieurs dans une tranchée de la station, la méthode absolue avant de le couper est :
+A) Piquer le câble au hasard avec une pioche.
+B) Utiliser un appareil de piquetage de câble (pique-câble à commande à distance), après l'avoir identifié avec un traceur basse fréquence.
+C) Deviner par la couleur.
+D) Demander au gardien.
+Réponse : B - Justification : Le piquetage crée un court-circuit à la terre de manière sécurisée (télécommandée), garantissant que le câble est bien hors tension.
+Q66. Une armoire électrique en extérieur (sur le bassin) a perdu son joint de porte. Le risque est :
+A) Le soleil.
+B) La pénétration d'eau de pluie et de gaz H2S, ruinant l'isolement et oxydant tous les contacts (défaut franc assuré à court terme).
+C) Le vol des fusibles.
+D) Que l'armoire tombe.
+Réponse : B - Justification : L'étanchéité des armoires (Norme IP) dans une station de relevage est la première barrière de protection du matériel.
+Q67. Le condensateur de démarrage d'un petit moteur monophasé de pompe de relevage :
+A) Ne présente aucun danger une fois débranché.
+B) Reste chargé électriquement pendant un certain temps et peut infliger une décharge sévère. Il faut le décharger avec une résistance appropriée.
+C) Sert à allumer l'éclairage.
+D) Produit de l'eau.
+Réponse : B - Justification : Un condensateur stocke la tension. Le manipuler à mains nues sans l'avoir court-circuité/déchargé est une erreur classique.
+Q68. Que signifie "Consignation en deux étapes" ?
+A) Le Chef de Consignation (BC) fait la séparation, remet l'attestation étape 1 au Chef de Travaux (B2), qui s'occupe LUI-MÊME de la VAT et de la MALT (étape 2).
+B) On coupe deux disjoncteurs.
+C) On utilise deux cadenas.
+D) C'est interdit.
+Réponse : A - Justification : Cette méthode transfère la responsabilité finale de la sécurisation au Chef de Travaux sur le terrain.
+Q69. Un relais de protection "Thermique" protège contre les ..., un relais "Magnétique" contre les ...
+A) Surcharges / Courts-circuits.
+B) Surtensions / Baisses de tension.
+C) Foudres / Pluies.
+D) Moteurs / Transformateurs.
+Réponse : A - Justification : Thermique = Surcharge (I lentement élevée). Magnétique = Court-circuit (I instantanément gigantesque).
+Q70. Un "Coupe-Batterie" ou sectionneur DC dans un onduleur de station :
+A) Sépare la pompe.
+B) Sépare la source d'énergie continue (Batteries). C'est crucial car les batteries fournissent un courant mortel même en l'absence du réseau Sonelgaz.
+C) Sert à démarrer.
+D) Coupe l'eau.
+Réponse : B - Justification : Le réseau secouru DC est souvent ignoré lors des consignations, or il peut maintenir la commande sous tension.
+Q71. En cas de doute sur la validité de l'attestation de consignation (erreur de nom de départ) :
+A) Je signe quand même et je commence.
+B) Je refuse de signer et j'exige du Chargé de Consignation de refaire la procédure et l'identification exacte. La sécurité n'accepte aucun "à peu près".
+C) Je rature le papier.
+D) J'appelle le directeur.
+Réponse : B - Justification : Le doute bénéficie toujours à la sécurité. Une erreur de nom signifie que vous allez travailler sur une armoire sous tension.
+Q72. Quel outil est formellement interdit pour le nettoyage intérieur d'une cellule MT ?
+A) L'aspirateur industriel.
+B) Le pinceau propre et sec.
+C) La soufflette à air comprimé non filtré (qui projette l'eau condensée et la poussière partout).
+D) Le chiffon sec.
+Réponse : C - Justification : La soufflette repousse la poussière conductrice dans les recoins inaccessibles et projette de l'eau si le compresseur n'a pas d'assécheur.
+Q73. L'habilitation est-elle définitive ?
+A) Oui, à vie.
+B) Non, elle doit être revue annuellement par l'employeur et renouvelée formellement tous les 3 ans (recyclage obligatoire).
+C) Oui, sauf si on change de pays.
+D) Elle dure 10 ans.
+Réponse : B - Justification : Le maintien des compétences en sécurité exige un recyclage périodique pour réviser la norme et les bons réflexes.
+Q74. Un agent titulaire de l'habilitation B1V est muté sur un autre site SEOR avec des équipements très différents. Son habilitation est-elle toujours valable ?
+A) Oui, c'est national.
+B) Non, l'habilitation est liée au poste de travail, aux ouvrages connus par l'agent et à l'employeur. Le chef de la nouvelle station doit le réévaluer et réémettre un titre.
+C) Oui, pendant 1 an.
+D) Oui, s'il fait attention.
+Réponse : B - Justification : Les risques ne sont pas les mêmes d'une station à l'autre. Le chef d'établissement doit s'assurer que l'agent connaît la nouvelle installation.
+Q75. Le "Balayage" d'un détecteur de gaz avant descente dans la station sert à :
+A) Chercher de l'or.
+B) Vérifier les taux de H2S (Toxique), LEL (Explosivité), O2 (Oxygène) et CO (Monoxyde) pour garantir un environnement respirable sans risque d'explosion électrique.
+C) Détecter la tension.
+D) Aspirer l'eau.
+Réponse : B - Justification : Les gaz émanant des eaux usées sont inflammables. Une étincelle électrique lors d'un dépannage peut déclencher une explosion (ATEX).
+Q76. Un plan d'intervention en Espace Confiné exige obligatoirement :
+A) Un seul agent rapide.
+B) Au moins un surveillant à l'extérieur (trou d'homme) en contact permanent avec l'intervenant, prêt à déclencher les secours.
+C) Un talkie-walkie.
+D) Une combinaison de plongée.
+Réponse : B - Justification : L'agent intervenant dans la fosse pour un problème électrique ou mécanique ne doit jamais être seul (Risque de malaise H2S ou électrisation).
+Q77. Lors du démontage d'une pompe pour nettoyage, le raccordement de la "Terre" (fil Vert/Jaune) du câble d'alimentation :
+A) Peut être coupé, ce n'est pas grave.
+B) Doit être déconnecté en PREMIER au démontage, et reconnecté en DERNIER au remontage.
+C) Doit être déconnecté en DERNIER au démontage, et reconnecté en PREMIER au remontage.
+D) Sert à alimenter la pompe.
+Réponse : C - Justification : Règle de protection absolue. La carcasse de la machine doit être protégée par la terre jusqu'à la dernière seconde, et dès la première seconde.
+Q78. Le Mégohmmètre applique une tension de 1000V. Que faut-il faire sur le câble testé APRES la mesure ?
+A) Rien, on rebranche.
+B) Décharger le câble en le mettant à la masse pendant quelques secondes. La capacité du câble emmagasine la tension de 1000V et peut provoquer une électrisation.
+C) Mettre de l'eau.
+D) Souffler dessus.
+Réponse : B - Justification : L'effet capacitif des câbles longs est redoutable. Il faut toujours décharger le câble après un test de résistance d'isolement.
+Q79. Les travaux sous la pluie battante sur un coffret extérieur de la SEOR :
+A) Sont autorisés avec un parapluie.
+B) Sont interdits. S'il y a urgence vitale, il faut monter un barnum (tente étanche) pour recréer une zone sèche avant d'ouvrir le coffret.
+C) Sont permis si l'agent est mouillé.
+D) Sont sans danger en 380V.
+Réponse : B - Justification : L'eau annule le pouvoir isolant des équipements (gants mouillés) et crée des courts-circuits immédiats.
+Q80. Quel est l'effet de l'hydrogène sulfuré (H2S) sur les contacts en argent des contacteurs BT ?
+A) Il les nettoie.
+B) Il les ronge et crée une couche de sulfure d'argent, provoquant des micro-coupures et le "charbonnage" du contacteur.
+C) Il les rend plus conducteurs.
+D) Il les refroidit.
+Réponse : B - Justification : L'argent noircit très vite au contact du H2S, ruinant les contacts de commande (les pompes démarrent mal ou "broutent").
+Q81. Pourquoi faut-il serrer les borniers de puissance avec un "Tournevis Dynamométrique" ?
+A) Pour ne pas rayer les vis.
+B) Pour appliquer le couple de serrage exact prescrit par le constructeur. Trop lâche = point chaud (incendie). Trop serré = casse du filetage.
+C) Pour aller plus vite.
+D) C'est inutile.
+Réponse : B - Justification : 80% des incendies d'armoires en station sont dus à un mauvais serrage des connexions de puissance des pompes.
+Q82. L'absence de bruit ou de mouvement d'un équipement électrique signifie-t-elle l'absence de tension ?
+A) Oui, toujours.
+B) Non ! Une pompe arrêtée par son flotteur de niveau a toujours son armoire et son câble sous tension, en attente de démarrage automatique.
+C) Oui, si le voyant est éteint.
+D) Oui, la nuit.
+Réponse : B - Justification : L'état d'arrêt fonctionnel (Veille) ne protège en rien du risque électrique. Seule la consignation garantit la sécurité.
+Q83. Si l'ampoule du VAT ne s'allume pas lors du test sur la machine, l'agent doit :
+A) Commencer à travailler, c'est bon.
+B) Retester le VAT sur une source sous tension connue ou utiliser son auto-test intégré. Si le VAT ne marche pas au 2ème test, la machine est peut-être encore sous tension !
+C) Taper sur le VAT.
+D) Changer la pile de la pompe.
+Réponse : B - Justification : L'absence d'indication de tension peut venir de la panne du testeur. Le double test est obligatoire.
+Q84. Une pompe refoule à faible débit et le relais thermique finit par déclencher. Causes possibles ?
+A) Fusible sauté.
+B) Rotation inverse du moteur (croisement de deux phases) forçant la roue à l'envers, ou turbine embourbée de déchets.
+C) L'eau est trop propre.
+D) Le câble est trop long.
+Réponse : B - Justification : L'inversion de l'ordre des phases (ordre L1/L2/L3) fait tourner le moteur asynchrone à l'envers.
+Q85. Qu'est ce qu'un disjoncteur "Magnéto-Thermique" ?
+A) Un appareil qui fait du chaud et du froid.
+B) Un dispositif de protection combinant une sécurité contre les surcharges (Thermique) et une sécurité contre les courts-circuits (Magnétique).
+C) Un relais de niveau d'eau.
+D) Un interrupteur horaire.
+Réponse : B - Justification : C'est le composant de base pour la protection intégrale des moteurs de relevage.
+Q86. Un "Sectionneur" a-t-il un pouvoir de coupure en charge ?
+A) Oui, très élevé.
+B) Non. Si on l'ouvre alors que la pompe tourne en pleine charge, il va tirer un arc électrique énorme et exploser au visage de l'agent.
+C) Oui, mais seulement en BT.
+D) Oui, c'est son rôle.
+Réponse : B - Justification : Le sectionneur isole. Le disjoncteur/contacteur coupe. On doit toujours ouvrir le circuit par le disjoncteur AVANT d'ouvrir le sectionneur.
+Q87. Le port d'objets métalliques (Bagues, chaînes, montres métalliques) est-il autorisé lors d'une intervention électrique ?
+A) Oui, si c'est de l'or.
+B) Formellement interdit. S'ils touchent les barres nues, ils créent un court-circuit, fondent instantanément et amputent le doigt ou le poignet de l'agent.
+C) Oui, sous les gants.
+D) Cela n'a pas d'importance.
+Réponse : B - Justification : Le retrait des bijoux est la règle de base en habilitation électrique pour éviter des brûlures par effet Joule localisé.
+Q88. Un câble "Armé" (avec tresse d'acier sous la gaine extérieure) alimente la pompe. La tresse doit être :
+A) Laissée en l'air.
+B) Raccordée solidement à la terre du poste pour écouler les courants de défaut si le câble est blessé mécaniquement par un engin.
+C) Connectée à une phase.
+D) Coupée à ras.
+Réponse : B - Justification : L'armure métallique protège mécaniquement et électriquement (mise à la masse du défaut).
+Q89. Le terme "Tension de Pas" (Step Voltage) désigne :
+A) La vitesse de marche.
+B) La différence de potentiel mortelle qui apparaît sur le sol entre les deux pieds d'un agent lorsqu'un câble HT tombe à terre ou lors d'un foudroiement du poste.
+C) La tension d'un escalier.
+D) La tension de la poire de niveau.
+Réponse : B - Justification : C'est pourquoi en présence d'un défaut à la terre majeur, il faut s'éloigner en faisant de très petits pas (ou pieds joints) pour éviter que le courant ne remonte par une jambe et descende par l'autre.
+Q90. Dans un schéma de "Mise à la terre" de régime TT (Terre-Terre), le neutre du transformateur est :
+A) Isolé.
+B) Relié directement à la prise de terre de la station.
+C) Relié aux phases.
+D) Supprimé.
+Réponse : B - Justification : C'est le régime standard de distribution Sonelgaz BT, nécessitant des disjoncteurs différentiels côté client (SEOR) pour la protection des personnes.
+Q91. Un dépanneur de la SEOR trouve une flaque d'eau devant l'armoire électrique de la pompe. Il doit :
+A) Mettre des bottes en caoutchouc ordinaires et intervenir.
+B) Consigner l'alimentation générale du local depuis un point sec, éponger, sécher la zone avant toute ouverture de l'armoire ou intervention.
+C) Jeter du sel sur l'eau.
+D) Travailler vite.
+Réponse : B - Justification : Une flaque d'eau en contact avec une armoire présentant un défaut d'isolement met toute la flaque à un potentiel mortel.
+Q92. Le "Plan de Prévention" est obligatoire lorsque :
+A) L'agent est malade.
+B) Une entreprise extérieure (sous-traitant) vient faire des travaux de maintenance ou de nettoyage dans les installations de la SEOR.
+C) Il pleut.
+D) On change une ampoule.
+Réponse : B - Justification : Le plan de prévention définit les règles de coactivité et les risques (électriques, H2S) pour protéger les sous-traitants.
+Q93. L'habilitation "H1V" désigne :
+A) Un Hélicoptère.
+B) Un Exécutant Électricien (H1) en Haute Tension (H), autorisé à travailler au Voisinage (V) de pièces nues sous tension (avec EPI).
+C) Un Homme de Vigie.
+D) Un technicien de surface.
+Réponse : B - Justification : C'est le profil typique de l'électricien d'entretien nettoyant les cellules 30kV de la station sous la direction d'un B2/H2.
+Q94. Pourquoi doit-on vérifier la date de validité imprimée sur les gants isolants ?
+A) La couleur change avec le temps.
+B) Le caoutchouc / latex vieillit, devient poreux, craquelle avec les UV et l'ozone, et perd ses propriétés d'isolation diélectrique, exposant l'agent à la mort.
+C) Pour la garantie du fabricant.
+D) Ils rétrécissent.
+Réponse : B - Justification : Les gants isolants ont une date de péremption stricte et doivent subir des tests périodiques.
+Q95. Le "Pouvoir de Coupure" d'un disjoncteur s'exprime en :
+A) Volts.
+B) Kilo-Ampères (kA). C'est la valeur maximale du courant de court-circuit que le disjoncteur est capable d'interrompre sans exploser.
+C) Hertz.
+D) Watts.
+Réponse : B - Justification : Un disjoncteur avec un pouvoir de coupure trop faible explosera s'il tente d'interrompre un court-circuit massif au plus près du transformateur.
+Q96. L'opération de "Déconsignation" :
+A) Peut être faite par n'importe qui.
+B) Doit suivre un ordre strict inverse de la consignation : Retrait des outils, de l'équipe, retrait des MALT/CC, retrait des cadenas/pancartes, et refermeture du sectionneur.
+C) Consiste à jeter le cadenas.
+D) N'existe pas.
+Réponse : B - Justification : L'ordre logique garantit qu'on ne remettra pas la tension alors qu'une MALT est encore branchée.
+Q97. Que faut-il faire en cas de brûlure électrique sur un collègue ?
+A) Mettre de la pommade ou du beurre.
+B) Ne rien appliquer. Refroidir à l'eau courante tempérée (si la brûlure est locale et la victime hors tension), couvrir d'un linge stérile sec et alerter les secours (SAMU/Protection Civile).
+C) Mettre de la glace.
+D) Percer les cloques.
+Réponse : B - Justification : Une brûlure électrique est souvent profonde (destruction interne). L'application de produits aggrave le risque d'infection.
+Q98. Les "Macarons" ou "Pancartes" de signalisation lors de la condamnation sont :
+A) Optionnels.
+B) Obligatoires. Ils complètent le cadenas en expliquant visuellement l'interdiction de manœuvrer.
+C) Seulement pour la Haute Tension.
+D) À coller avec de la colle.
+Réponse : B - Justification : La Règle d'or n°2 de l'habilitation stipule : Condamnation mécanique ET Condamnation par signalisation.
+Q99. L'entretien des armoires électriques en station SEOR doit inclure le remplacement régulier des "Filtres" de ventilation des armoires. Pourquoi ?
+A) C'est de l'esthétique.
+B) Un filtre bouché par la poussière arrête la circulation de l'air, le variateur de fréquence et les contacteurs surchauffent et finissent par brûler.
+C) Ça fait du bruit.
+D) Pour la climatisation.
+Réponse : B - Justification : L'électronique de puissance (variateurs de vitesse des pompes) dégage énormément de chaleur qui doit être évacuée.
+Q100. En résumé, l'application stricte des 5 Règles d'Or de la Consignation :
+A) Fait perdre du temps.
+B) Est le seul rempart absolu garantissant à l'agent de maintenance (SEOR) de rentrer vivant chez lui après son quart de travail.
+C) Est juste une recommandation.
+D) Dépend de l'humeur du chef.
+Réponse : B - Justification : Il n'y a aucun compromis possible avec l'électricité et l'eau. Les règles sauvent des vies.
+`;
+
+        const qDatabase = parseQCMText(rawQCM_SEOR);
+
+        const App = () => {
+            const [view, setView] = useState('intro'); // intro, quiz, result, admin_login, admin, admin_detail, ai_report
+            const [identity, setIdentity] = useState({ nom: '', matricule: '' });
+            const [errorMsg, setErrorMsg] = useState('');
+            
+            // Quiz State
+            const [questions, setQuestions] = useState([]);
+            const [currQ, setCurrQ] = useState(0);
+            const [score, setScore] = useState(0);
+            const [selectedOpt, setSelectedOpt] = useState(null);
+            const [isAnswered, setIsAnswered] = useState(false);
+            const [answersRec, setAnswersRec] = useState([]); // Enregistrement des réponses pour l'IA
+            
+            // Admin State
+            const [adminPwd, setAdminPwd] = useState('');
+            const [selResultIndex, setSelResultIndex] = useState(null);
+
+            const startQuiz = () => {
+                if(!identity.nom || !identity.matricule) { 
+                    setErrorMsg("Veuillez saisir votre Nom et Matricule."); 
+                    return; 
+                }
+                setErrorMsg('');
+                const shuffled = [...qDatabase].sort(() => 0.5 - Math.random());
+                setQuestions(shuffled);
+                setCurrQ(0); setScore(0); setSelectedOpt(null); setIsAnswered(false); setAnswersRec([]);
+                setView('quiz');
+            };
+
+            const handleValidate = () => {
+                if(selectedOpt === null) return;
+                setIsAnswered(true);
+                const isCorrect = selectedOpt === questions[currQ].correctIndex;
+                if(isCorrect) setScore(score + 1);
+                
+                // Enregistrer pour l'analyse IA finale
+                setAnswersRec(prev => [...prev, {
+                    qIndex: currQ,
+                    selected: selectedOpt,
+                    isCorrect: isCorrect
+                }]);
+            };
+
+            const handleNext = () => {
+                if(currQ + 1 < questions.length) {
+                    setCurrQ(currQ + 1);
+                    setSelectedOpt(null);
+                    setIsAnswered(false);
+                } else {
+                    finishQuiz();
+                }
+            };
+
+            const finishQuiz = () => {
+                const results = JSON.parse(localStorage.getItem('grid_seor_results') || '[]');
+                const finalResult = {
+                    identity,
+                    date: new Date().toLocaleString(),
+                    score: score,
+                    total: questions.length,
+                    answersRec: answersRec,
+                    testSnapshot: questions
+                };
+                results.unshift(finalResult);
+                localStorage.setItem('grid_seor_results', JSON.stringify(results));
+                setView('result');
+            };
+
+            const exportToExcel = () => {
+                const results = JSON.parse(localStorage.getItem('grid_seor_results') || '[]');
+                if (results.length === 0) {
+                    setErrorMsg("Aucune donnée à exporter.");
+                    return;
+                }
+                setErrorMsg('');
+                
+                let csvContent = "data:text/csv;charset=utf-8,\uFEFF"; // \uFEFF pour l'encodage UTF-8 dans Excel
+                csvContent += "Date;Nom;Matricule;Score;Total;Pourcentage;Statut\n";
+                
+                results.forEach(r => {
+                    const pct = Math.round((r.score/r.total)*100);
+                    const statut = pct >= 75 ? "Avis Favorable" : "Ajourné";
+                    csvContent += `${r.date};${r.identity.nom};${r.identity.matricule};${r.score};${r.total};${pct}%;${statut}\n`;
+                });
+                
+                const encodedUri = encodeURI(csvContent);
+                const link = document.createElement("a");
+                link.setAttribute("href", encodedUri);
+                link.setAttribute("download", "Resultats_Habilitation_SEOR.csv");
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+            };
+
+            if (view === 'intro') {
+                return (
+                    <div className="glass-panel p-8 rounded-3xl max-w-2xl w-full text-center fade-in slide-up relative">
+                        {/* Bouton Admin Caché en haut à droite */}
+                        <button onClick={() => setView('admin_login')} className="absolute top-6 right-6 text-slate-500 hover:text-cyan-400 transition-colors">
+                            <i className="fas fa-lock"></i> Admin
+                        </button>
+                        
+                        <div className="mb-8">
+                            <div className="w-24 h-24 mx-auto bg-cyan-500/20 rounded-full flex items-center justify-center border-2 border-cyan-400/50 mb-4 shadow-[0_0_20px_rgba(6,182,212,0.4)]">
+                                <i className="fas fa-water text-5xl text-cyan-400"></i>
+                            </div>
+                            <h1 className="text-3xl md:text-4xl font-black text-white tracking-tight">Habilitation <span className="text-cyan-400">SEOR</span></h1>
+                            <p className="text-cyan-200/70 mt-3 font-medium">Évaluation certifiante des risques électriques en Station de Relevage.</p>
+                        </div>
+
+                        {errorMsg && <div className="mb-4 p-3 bg-rose-500/20 border border-rose-500 rounded-lg text-rose-400 text-sm font-bold animate-pulse">{errorMsg}</div>}
+
+                        <div className="space-y-5 text-left mb-8">
+                            <div>
+                                <label className="block text-xs font-bold text-cyan-400 uppercase tracking-widest mb-2">Nom et Prénom de l'Agent</label>
+                                <input type="text" className="w-full p-4 bg-slate-900/60 border border-slate-700 rounded-xl text-white outline-none focus:border-cyan-400 transition-colors placeholder-slate-500" placeholder="Ex: BOUALEM Karim" value={identity.nom} onChange={e=>setIdentity({...identity, nom: e.target.value.toUpperCase()})} />
+                            </div>
+                            <div>
+                                <label className="block text-xs font-bold text-cyan-400 uppercase tracking-widest mb-2">Matricule</label>
+                                <input type="text" className="w-full p-4 bg-slate-900/60 border border-slate-700 rounded-xl text-white outline-none focus:border-cyan-400 transition-colors placeholder-slate-500" placeholder="Ex: 15488" value={identity.matricule} onChange={e=>setIdentity({...identity, matricule: e.target.value})} />
+                            </div>
+                        </div>
+
+                        <button onClick={startQuiz} className="w-full py-4 bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white font-black text-lg rounded-xl shadow-lg transition-transform transform hover:scale-[1.02]">
+                            DÉMARRER L'ÉVALUATION <i className="fas fa-play ml-2"></i>
+                        </button>
+                    </div>
+                );
+            }
+
+            if (view === 'quiz') {
+                const q = questions[currQ];
+                return (
+                    <div className="max-w-4xl w-full mx-auto fade-in">
+                        <div className="flex justify-between items-center bg-slate-900/80 p-4 rounded-2xl mb-6 border border-slate-700 shadow-xl backdrop-blur-md">
+                            <div>
+                                <p className="text-[10px] text-cyan-500 uppercase font-bold tracking-wider">Candidat SEOR</p>
+                                <p className="text-white font-bold"><i className="fas fa-hard-hat text-cyan-400 mr-2"></i>{identity.nom}</p>
+                            </div>
+                            <div className="text-right">
+                                <p className="text-[10px] text-cyan-500 uppercase font-bold tracking-wider">Progression</p>
+                                <p className="text-xl font-black text-white">{currQ + 1} <span className="text-slate-500 text-sm">/ {questions.length}</span></p>
+                            </div>
+                        </div>
+
+                        <div className="w-full bg-slate-800 rounded-full h-1.5 mb-6 overflow-hidden">
+                            <div className="bg-cyan-500 h-1.5 rounded-full transition-all duration-500" style={{ width: `${((currQ + 1) / questions.length) * 100}%` }}></div>
+                        </div>
+
+                        <div className="glass-panel p-6 md:p-10 rounded-3xl slide-up relative overflow-hidden">
+                            <h2 className="text-xl md:text-2xl font-bold text-white mb-8 leading-relaxed">
+                                <span className="text-cyan-500 mr-3">Q{currQ + 1} :</span>
+                                {q.question}
+                            </h2>
+
+                            <div className="space-y-4 mb-8">
+                                {q.options.map((opt, idx) => {
+                                    let btnClass = "bg-slate-800/60 border-slate-700 text-slate-300 hover:border-cyan-500 hover:bg-slate-800";
+                                    if (isAnswered) {
+                                        if (idx === q.correctIndex) btnClass = "correct-ans"; 
+                                        else if (idx === selectedOpt && selectedOpt !== q.correctIndex) btnClass = "wrong-ans";
+                                        else btnClass = "bg-slate-900/30 border-slate-800 text-slate-600 opacity-50 cursor-not-allowed"; 
+                                    } else if (selectedOpt === idx) {
+                                        btnClass = "bg-cyan-900/50 border-cyan-400 text-white shadow-[0_0_15px_rgba(6,182,212,0.3)]"; 
+                                    }
+
+                                    return (
+                                        <button 
+                                            key={idx} onClick={() => !isAnswered && setSelectedOpt(idx)} disabled={isAnswered}
+                                            className={`w-full text-left p-5 rounded-xl border-2 transition-all flex items-center group ${btnClass}`}
+                                        >
+                                            <div className={`w-8 h-8 rounded-full border-2 mr-4 flex items-center justify-center shrink-0 font-bold transition-colors ${selectedOpt === idx && !isAnswered ? 'border-cyan-400 text-cyan-400' : isAnswered && idx === q.correctIndex ? 'border-white text-white' : isAnswered && idx === selectedOpt ? 'border-white text-white' : 'border-slate-500 text-slate-500 group-hover:border-cyan-500'}`}>
+                                                {opt.id}
+                                            </div>
+                                            <span className="font-medium text-[15px] md:text-lg">{opt.text}</span>
+                                            {isAnswered && idx === q.correctIndex && <i className="fas fa-check-circle text-white text-2xl ml-auto"></i>}
+                                            {isAnswered && idx === selectedOpt && idx !== q.correctIndex && <i className="fas fa-times-circle text-white text-2xl ml-auto"></i>}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+
+                            {isAnswered && (
+                                <div className="mt-6 mb-8 p-6 bg-slate-900/80 border-l-4 border-cyan-400 rounded-r-xl shadow-inner fade-in">
+                                    <div className="flex items-start">
+                                        <i className="fas fa-lightbulb text-2xl text-yellow-400 mr-4 mt-1"></i>
+                                        <div>
+                                            <h4 className="text-cyan-400 font-bold uppercase tracking-wider text-xs mb-2">Explication Technique</h4>
+                                            <p className="text-slate-200 leading-relaxed">{q.justification}</p>
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
+
+                            <div className="text-right border-t border-slate-700/50 pt-6">
+                                {!isAnswered ? (
+                                    <button onClick={handleValidate} disabled={selectedOpt === null} className="py-4 px-10 bg-cyan-600 hover:bg-cyan-500 disabled:opacity-30 disabled:cursor-not-allowed text-white font-black text-lg rounded-xl transition-all shadow-lg flex items-center ml-auto">
+                                        Valider la réponse <i className="fas fa-check ml-3"></i>
+                                    </button>
+                                ) : (
+                                    <button onClick={handleNext} className="py-4 px-10 bg-blue-600 hover:bg-blue-500 text-white font-black text-lg rounded-xl transition-all shadow-lg flex items-center ml-auto animate-pulse">
+                                        {currQ + 1 === questions.length ? "Terminer l'évaluation" : "Question Suivante"} <i className="fas fa-arrow-right ml-3"></i>
+                                    </button>
+                                )}
+                            </div>
+                        </div>
+                    </div>
+                );
+            }
+
+            if (view === 'result') {
+                const percentage = Math.round((score / questions.length) * 100);
+                let resultColor = 'rose'; let icon = 'fa-times-circle'; let title = 'Niveau Insuffisant';
+                if (percentage >= 75) { resultColor = 'emerald'; icon = 'fa-check-circle'; title = 'Avis Favorable pour Habilitation'; } 
+                else if (percentage >= 50) { resultColor = 'amber'; icon = 'fa-exclamation-triangle'; title = 'Avis Favorable avec Réserves'; }
+
+                return (
+                    <div className="glass-panel p-10 rounded-3xl max-w-2xl w-full text-center fade-in slide-up relative overflow-hidden">
+                        <div className={`absolute top-0 left-0 w-full h-2 bg-${resultColor}-500`}></div>
+                        <div className={`w-28 h-28 mx-auto bg-slate-900 rounded-full flex items-center justify-center border-4 border-${resultColor}-500 mb-6`}>
+                            <i className={`fas ${icon} text-6xl text-${resultColor}-500`}></i>
+                        </div>
+                        <h2 className="text-3xl font-black text-white mb-2">{title}</h2>
+                        <p className={`text-${resultColor}-400 font-bold mb-8 uppercase tracking-widest`}>Test Terminé</p>
+                        
+                        <div className="bg-slate-900/60 p-6 rounded-2xl border border-slate-700 mb-8 w-full">
+                            <p className="text-slate-400 text-sm font-bold uppercase mb-2">Score Final</p>
+                            <div className="text-6xl font-black text-white mb-2">{score} <span className="text-3xl text-slate-500">/ {questions.length}</span></div>
+                            <div className={`text-xl font-bold text-${resultColor}-400`}>{percentage}% de réussite</div>
+                        </div>
+
+                        <button onClick={() => window.location.reload()} className="w-full py-4 bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white font-bold text-lg rounded-xl transition-all flex justify-center items-center">
+                            <i className="fas fa-home mr-3"></i> Retour à l'accueil
+                        </button>
+                    </div>
+                );
+            }
+
+            if (view === 'admin_login') {
+                return (
+                    <div className="glass-panel p-8 rounded-2xl max-w-sm mx-auto text-center fade-in">
+                        <i className="fas fa-user-shield text-4xl text-cyan-400 mb-4"></i>
+                        <h2 className="text-xl font-bold text-white mb-6">Accès Administrateur SEOR</h2>
+                        {errorMsg && <div className="mb-4 p-2 bg-rose-500/20 border border-rose-500 rounded text-rose-400 text-xs font-bold">{errorMsg}</div>}
+                        <input type="password" value={adminPwd} onChange={e=>setAdminPwd(e.target.value)} className="w-full p-3 bg-slate-900 border border-slate-700 rounded-xl text-center text-white tracking-widest outline-none focus:border-cyan-500 mb-4" placeholder="Mot de passe" />
+                        <button onClick={() => { if(adminPwd==='SEOR2026') { setErrorMsg(''); setView('admin'); } else { setErrorMsg('Mot de passe incorrect.'); } }} className="w-full py-3 bg-cyan-600 hover:bg-cyan-500 text-white font-bold rounded-xl transition">Connexion</button>
+                        <button onClick={()=>{ setErrorMsg(''); setView('intro'); }} className="w-full py-2 text-slate-500 hover:text-white text-xs font-bold uppercase mt-2">Annuler</button>
+                    </div>
+                );
+            }
+
+            if (view === 'admin') {
+                const results = JSON.parse(localStorage.getItem('grid_seor_results') || '[]');
+                return (
+                    <div className="glass-panel p-6 md:p-8 rounded-2xl max-w-5xl mx-auto w-full fade-in h-[85vh] flex flex-col">
+                        <div className="flex justify-between items-center mb-6 border-b border-slate-700 pb-4 shrink-0">
+                            <h2 className="text-2xl font-black text-white"><i className="fas fa-database text-cyan-400 mr-3"></i>Base de Données Évaluations</h2>
+                            <div className="flex gap-3">
+                                <button onClick={exportToExcel} className="px-4 py-2 bg-emerald-600/20 text-emerald-400 hover:bg-emerald-600 hover:text-white rounded-lg text-xs font-bold transition"><i className="fas fa-file-excel mr-2"></i>Exporter Excel</button>
+                                <button onClick={()=>{localStorage.removeItem('grid_seor_results'); setView('intro');}} className="px-4 py-2 bg-rose-600/20 text-rose-400 hover:bg-rose-600 hover:text-white rounded-lg text-xs font-bold transition"><i className="fas fa-trash-alt mr-2"></i>Purger</button>
+                                <button onClick={()=>setView('intro')} className="px-4 py-2 bg-slate-700 text-white rounded-lg text-xs font-bold hover:bg-slate-600 transition"><i className="fas fa-sign-out-alt"></i></button>
+                            </div>
+                        </div>
+                        {errorMsg && <div className="mb-4 p-2 bg-rose-500/20 border border-rose-500 rounded text-rose-400 text-xs font-bold">{errorMsg}</div>}
+                        
+                        <div className="flex-grow overflow-y-auto bg-slate-900/50 rounded-xl border border-slate-700">
+                            <table className="w-full text-left text-sm">
+                                <thead className="bg-slate-800 text-slate-400 font-bold uppercase text-xs sticky top-0"><tr><th className="p-4">Date</th><th className="p-4">Candidat</th><th className="p-4 text-center">Score</th><th className="p-4 text-center">Statut</th><th className="p-4 text-center">Action</th></tr></thead>
+                                <tbody className="divide-y divide-slate-800">
+                                    {results.map((res, i) => {
+                                        const pct = Math.round((res.score/res.total)*100);
+                                        const isOk = pct >= 75;
+                                        return (
+                                            <tr key={i} className="hover:bg-slate-800/80 transition-colors">
+                                                <td className="p-4 text-xs text-slate-400">{res.date}</td>
+                                                <td className="p-4"><div className="font-bold text-white">{res.identity.nom}</div><div className="text-[10px] text-slate-500">Mat: {res.identity.matricule}</div></td>
+                                                <td className="p-4 text-center font-mono">{res.score}/{res.total}</td>
+                                                <td className="p-4 text-center"><span className={`px-2 py-1 rounded text-[10px] font-bold uppercase tracking-wider ${isOk ? 'bg-emerald-500/20 text-emerald-400' : 'bg-rose-500/20 text-rose-400'}`}>{isOk ? 'Favorable' : 'Ajourné'}</span></td>
+                                                <td className="p-4 text-center"><button onClick={()=>{setSelResultIndex(i); setView('admin_detail');}} className="px-3 py-1.5 bg-cyan-600/20 text-cyan-400 hover:bg-cyan-600 hover:text-white rounded text-xs font-bold transition">Détails / IA</button></td>
+                                            </tr>
+                                        );
+                                    })}
+                                    {results.length === 0 && <tr><td colSpan="5" className="p-8 text-center text-slate-500">Aucune évaluation enregistrée.</td></tr>}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                );
+            }
+
+            if (view === 'admin_detail') {
+                const results = JSON.parse(localStorage.getItem('grid_seor_results') || '[]');
+                const cand = results[selResultIndex];
+                if(!cand) return null;
+                
+                return (
+                    <div className="glass-panel p-6 md:p-8 rounded-2xl max-w-4xl mx-auto w-full fade-in h-[85vh] flex flex-col">
+                        <div className="flex justify-between items-center mb-6 border-b border-slate-700 pb-4 shrink-0">
+                            <h2 className="text-xl font-bold text-white"><i className="fas fa-file-invoice text-cyan-400 mr-3"></i>Fiche Candidat</h2>
+                            <button onClick={()=>setView('admin')} className="px-4 py-2 bg-slate-700 text-white rounded-lg text-xs font-bold hover:bg-slate-600 transition"><i className="fas fa-arrow-left mr-2"></i>Retour</button>
+                        </div>
+                        <div className="flex-grow overflow-y-auto pr-2 space-y-6">
+                            <div className="bg-slate-800/80 p-6 rounded-xl border border-slate-700 flex justify-between items-center shadow-lg">
+                                <div><h3 className="text-2xl font-black text-white mb-1">{cand.identity.nom}</h3><p className="text-slate-400 text-sm">Matricule SEOR : {cand.identity.matricule}</p></div>
+                                <div className="text-right"><div className={`text-4xl font-black ${cand.score/cand.total >= 0.75 ? 'text-emerald-400' : 'text-rose-400'}`}>{Math.round((cand.score/cand.total)*100)}%</div><p className="text-xs text-slate-500 mt-1">{cand.score}/{cand.total} correct</p></div>
+                            </div>
+                            
+                            <button onClick={()=>setView('ai_report')} className="w-full py-4 bg-gradient-to-r from-cyan-600 to-emerald-600 hover:from-cyan-500 hover:to-emerald-500 text-white font-bold rounded-xl shadow-lg flex items-center justify-center transition transform hover:scale-[1.01]"><i className="fas fa-brain mr-3 text-xl"></i>Générer l'Expertise I.A. de ce candidat</button>
+                            
+                            <div>
+                                <h4 className="text-sm font-bold uppercase tracking-widest text-slate-500 mb-4 border-b border-slate-700 pb-2">Journal détaillé des erreurs</h4>
+                                <div className="space-y-3">
+                                    {cand.answersRec.filter(ans => !ans.isCorrect).map((ans, i) => {
+                                        const q = cand.testSnapshot[ans.qIndex];
+                                        return (
+                                            <div key={i} className="p-5 rounded-xl border bg-rose-500/10 border-rose-500/30">
+                                                <p className="text-sm font-bold text-slate-200 mb-3 leading-relaxed"><span className="text-slate-500 mr-2">Q{ans.qIndex+1}.</span>{q.question}</p>
+                                                <p className="text-xs font-bold text-rose-400 mb-1"><i className="fas fa-times mr-2"></i>Réponse de l'agent : {q.options[ans.selected].text}</p>
+                                                <p className="text-xs font-bold text-emerald-400 mt-2"><i className="fas fa-check mr-2"></i>Réponse exacte : {q.options[q.correctIndex].text}</p>
+                                                <p className="text-xs text-slate-400 italic mt-3 border-l-2 border-slate-600 pl-3 py-1">{q.justification}</p>
+                                            </div>
+                                        );
+                                    })}
+                                    {cand.answersRec.filter(ans => !ans.isCorrect).length === 0 && <p className="text-emerald-400 font-bold p-4 bg-emerald-900/30 rounded-lg text-center">Aucune erreur. Parcours parfait !</p>}
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                );
+            }
+
+            if (view === 'ai_report') {
+                const results = JSON.parse(localStorage.getItem('grid_seor_results') || '[]');
+                const cand = results[selResultIndex];
+                
+                // Algorithme d'analyse basique pour l'IA (Recherche de mots-clés dans les questions fausses)
+                const mistakes = cand.answersRec.filter(ans => !ans.isCorrect).map(a => cand.testSnapshot[a.qIndex].question.toLowerCase());
+                let hasH2sRisk = mistakes.some(q => q.includes('h2s') || q.includes('gaz') || q.includes('confiné'));
+                let hasVatRisk = mistakes.some(q => q.includes('vat') || q.includes('tension'));
+                let hasMaltRisk = mistakes.some(q => q.includes('malt') || q.includes('terre'));
+                let hasConsigRisk = mistakes.some(q => q.includes('consignation') || q.includes('cadenas') || q.includes('séparation'));
+                
+                return (
+                    <div className="glass-panel p-8 rounded-2xl max-w-4xl mx-auto w-full fade-in h-[85vh] flex flex-col">
+                        <div className="flex justify-between items-center mb-6 border-b border-slate-700 pb-4 shrink-0">
+                            <h2 className="text-2xl font-black text-white"><i className="fas fa-robot text-cyan-400 mr-3"></i>Expertise IA Pédagogique</h2>
+                            <button onClick={()=>setView('admin_detail')} className="px-4 py-2 bg-slate-700 text-white rounded-lg text-xs font-bold hover:bg-slate-600 transition"><i className="fas fa-times mr-2"></i>Fermer</button>
+                        </div>
+                        <div className="flex-grow overflow-y-auto p-6 bg-slate-900/80 rounded-xl border border-slate-700 text-slate-300 space-y-6">
+                            <p className="text-sm italic border-l-4 border-cyan-500 pl-4 py-2 bg-cyan-900/20 text-cyan-100 rounded-r-lg">
+                                L'algorithme d'Intelligence Artificielle a analysé les lacunes de l'agent <strong>{cand.identity.nom}</strong> pour cibler vos futurs axes de formation.
+                            </p>
+                            
+                            {cand.score < cand.total ? (
+                                <div>
+                                    <h3 className="text-lg font-black text-white mb-4 border-b border-slate-700 pb-2"><i className="fas fa-search-chart text-rose-400 mr-2"></i>Diagnostic des Vulnérabilités SEOR</h3>
+                                    
+                                    <div className="space-y-4">
+                                        {hasVatRisk && (
+                                            <div className="p-4 bg-rose-900/30 border border-rose-500/50 rounded-lg">
+                                                <h4 className="font-bold text-rose-400 mb-1"><i className="fas fa-bolt mr-2"></i>Risque Électrique Majeur (VAT)</h4>
+                                                <p className="text-sm text-slate-300">L'agent présente des confusions graves concernant la Vérification d'Absence de Tension. <strong>Action requise :</strong> Recyclage impératif sur l'utilisation du testeur VAT normalisé avant toute autorisation de travail.</p>
+                                            </div>
+                                        )}
+                                        {hasH2sRisk && (
+                                            <div className="p-4 bg-amber-900/30 border border-amber-500/50 rounded-lg">
+                                                <h4 className="font-bold text-amber-400 mb-1"><i className="fas fa-biohazard mr-2"></i>Risque Chimique / Espaces Confinés (H2S)</h4>
+                                                <p className="text-sm text-slate-300">L'agent ignore ou sous-estime le danger lié au gaz H2S dans les fosses de relevage. <strong>Action requise :</strong> Formation spécifique sur la ventilation des bassins et les détecteurs de gaz.</p>
+                                            </div>
+                                        )}
+                                        {hasConsigRisk && (
+                                            <div className="p-4 bg-orange-900/30 border border-orange-500/50 rounded-lg">
+                                                <h4 className="font-bold text-orange-400 mb-1"><i className="fas fa-lock mr-2"></i>Procédures de Consignation</h4>
+                                                <p className="text-sm text-slate-300">Mauvaise maîtrise des étapes de consignation (Condamnation mécanique, Mâchoires multiples). Danger de remise sous tension intempestive pendant que les mécaniciens sont dans la pompe.</p>
+                                            </div>
+                                        )}
+                                        {hasMaltRisk && (
+                                            <div className="p-4 bg-yellow-900/30 border border-yellow-500/50 rounded-lg">
+                                                <h4 className="font-bold text-yellow-400 mb-1"><i className="fas fa-земля mr-2"></i>Mise à la Terre (MALT)</h4>
+                                                <p className="text-sm text-slate-300">L'agent ne maîtrise pas l'ordre chronologique de la pose des MALT/CC. Risque mortel en cas de tension induite.</p>
+                                            </div>
+                                        )}
+                                        
+                                        {!hasH2sRisk && !hasVatRisk && !hasMaltRisk && !hasConsigRisk && (
+                                            <div className="p-4 bg-blue-900/30 border border-blue-500/50 rounded-lg">
+                                                <h4 className="font-bold text-blue-400 mb-1"><i className="fas fa-info-circle mr-2"></i>Erreurs Diverses</h4>
+                                                <p className="text-sm text-slate-300">Les erreurs de l'agent portent sur des connaissances théoriques secondaires. Revoir les corrections détaillées ci-contre.</p>
+                                            </div>
+                                        )}
+                                    </div>
+
+                                    <h3 className="text-lg font-black text-white mt-8 mb-4 border-b border-slate-700 pb-2"><i className="fas fa-gavel text-cyan-400 mr-2"></i>Avis du Comité d'Habilitation (IA)</h3>
+                                    <p className="text-sm text-slate-300 bg-slate-800 p-5 rounded-lg border border-slate-700">
+                                        {Math.round((cand.score/cand.total)*100) >= 75 
+                                            ? "Score suffisant. Toutefois, un rappel sécurité sur les points soulevés ci-dessus doit être réalisé lors de la causerie sécurité (Toolbox Meeting) matinale." 
+                                            : "Score insuffisant. Il est DÉCONSEILLÉ de délivrer le titre d'habilitation. L'agent doit repasser par une session de formation théorique complète sur les ouvrages SEOR avant de retenter l'examen."}
+                                    </p>
+                                </div>
+                            ) : (
+                                <div className="bg-emerald-500/10 border border-emerald-500/30 p-6 rounded-xl text-center">
+                                    <i className="fas fa-shield-alt text-5xl text-emerald-400 mb-4"></i>
+                                    <p className="text-emerald-400 font-black text-xl">Profil de sécurité irréprochable.</p>
+                                    <p className="text-slate-300 mt-2">Le candidat a réalisé un score parfait de 100%. Il maîtrise intégralement les risques SEOR et les règles de consignation électrique NFC 18-510. Avis Très Favorable pour la délivrance du titre d'habilitation maximal.</p>
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                );
+            }
+
+            return null;
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
